@@ -1,0 +1,7 @@
+{
+  "PED-1001": {"cliente": "Minimarket Los Andes", "estado": "entregado", "fecha_compromiso": "2026-11-03", "transportista": "RutaSur"},
+  "PED-1002": {"cliente": "Farmacia Central", "estado": "en ruta", "fecha_compromiso": "2026-11-07", "transportista": "Andes Cargo"},
+  "PED-1003": {"cliente": "Bodega San Martín", "estado": "en preparación", "fecha_compromiso": "2026-11-09", "transportista": "RutaSur"},
+  "PED-1004": {"cliente": "Restaurante El Puerto", "estado": "retrasado", "fecha_compromiso": "2026-11-05", "transportista": "Andes Cargo"},
+  "PED-1005": {"cliente": "Ferretería Lima Norte", "estado": "cancelado", "fecha_compromiso": "2026-11-04", "transportista": "-"}
+}

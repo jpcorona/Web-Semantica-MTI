@@ -1,0 +1,7 @@
+{
+  "SKU-101": {"nombre": "Aceite vegetal 1L", "stock": 840, "minimo": 300, "categoria": "A"},
+  "SKU-102": {"nombre": "Arroz extra 5kg", "stock": 120, "minimo": 200, "categoria": "A"},
+  "SKU-103": {"nombre": "Detergente 3kg", "stock": 410, "minimo": 150, "categoria": "B"},
+  "SKU-104": {"nombre": "Papel higiénico x12", "stock": 35, "minimo": 100, "categoria": "B"},
+  "SKU-105": {"nombre": "Agua mineral 2.5L", "stock": 1500, "minimo": 500, "categoria": "C"}
+}

@@ -1,0 +1,23 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+traces/
+results/
+
+# Archivos locales y datos generados
+__MACOSX/
+._*
+*.zip
+*.log
+*.sqlite3
+app/data/tickets.jsonl
+frontend/.streamlit/secrets.toml
+**/.streamlit/secrets.toml
+
+# Configuración local de Azure CI/CD (contiene IDs de infraestructura)
+deploy/azure-cicd.env

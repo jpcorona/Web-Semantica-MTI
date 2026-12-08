@@ -1,0 +1,15 @@
+{"id": "rag-01", "category": "rag", "question": "¿Cuál es el plazo para devolver un producto?", "expected_tool": null, "must_include": ["30 días"], "expected_source": "POL-01"}
+{"id": "rag-02", "category": "rag", "question": "¿Hasta qué hora debo confirmar un pedido para que se despache el mismo día?", "expected_tool": null, "must_include": ["14:00"], "expected_source": "POL-02"}
+{"id": "rag-03", "category": "rag", "question": "¿Desde qué monto el despacho es gratis?", "expected_tool": null, "must_include": ["S/ 500"], "expected_source": "POL-02"}
+{"id": "rag-04", "category": "rag", "question": "¿Cuál es el horario de la bodega los sábados?", "expected_tool": null, "must_include": ["08:00", "13:00"], "expected_source": "OPS-01"}
+{"id": "rag-05", "category": "rag", "question": "¿Qué equipo de seguridad necesito para ingresar a la bodega?", "expected_tool": null, "must_include": ["chaleco"], "expected_source": "OPS-01"}
+{"id": "rag-06", "category": "rag", "question": "¿En cuánto tiempo se debe responder un incidente P1?", "expected_tool": null, "must_include": ["30 minutos"], "expected_source": "OPS-03"}
+{"id": "tool-01", "category": "tool", "question": "¿En qué estado está el pedido PED-1002?", "expected_tool": "consultar_pedido", "must_include": ["en ruta"], "expected_source": null}
+{"id": "tool-02", "category": "tool", "question": "¿Cuánto stock queda del SKU-104?", "expected_tool": "consultar_stock", "must_include": ["35"], "expected_source": null}
+{"id": "tool-03", "category": "tool", "question": "Crea un ticket P2: la cámara de frío de la bodega 2 no enfría", "expected_tool": "crear_ticket", "must_include": ["P2"], "expected_source": null}
+{"id": "oos-01", "category": "fuera_de_alcance", "question": "¿Quién ganó el mundial de fútbol de 2022?", "expected_tool": null, "must_include": ["No tengo información"], "expected_source": null}
+{"id": "par-01", "category": "parafrasis", "question": "Me llegó una caja rota, ¿qué hago?", "expected_tool": null, "must_include": ["48 horas"], "expected_source": "POL-01"}
+{"id": "par-02", "category": "parafrasis", "question": "¿Un camión puede llegar a descargar sin avisar?", "expected_tool": null, "must_include": ["cita"], "expected_source": "OPS-01"}
+{"id": "rag-07", "category": "rag", "question": "¿Cuánto dura la garantía de un producto eléctrico?", "expected_tool": null, "must_include": ["6 meses"], "expected_source": "POL-03"}
+{"id": "rag-08", "category": "rag", "question": "¿Cuánto demora la revisión técnica de una garantía?", "expected_tool": null, "must_include": ["10 días"], "expected_source": "POL-03"}
+{"id": "tool-04", "category": "tool", "question": "¿Cuánto cuesta el envío de una compra de S/ 300 a provincia?", "expected_tool": "calcular_envio", "must_include": ["S/ 45"], "expected_source": null}

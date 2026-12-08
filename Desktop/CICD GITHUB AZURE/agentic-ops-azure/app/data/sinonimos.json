@@ -1,0 +1,5 @@
+{
+  "_comentario": "Glosario del dominio para expandir la consulta (estrategia hybrid). Clave = palabra del usuario; valor = palabras que usan los documentos.",
+  "despachar": ["despacho", "envío"],
+  "entregar": ["entrega"]
+}

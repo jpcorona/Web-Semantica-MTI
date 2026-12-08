@@ -1,0 +1,215 @@
+name: AgenticOps - CI/CD Azure Container Apps
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agenticops-cicd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: 1. Pruebas y calidad
+    runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: mock
+      LOG_TO_STDOUT: "0"
+      OPENAI_API_KEY: ""
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v7
+
+      - name: Preparar Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Ejecutar pruebas automatizadas
+        run: python -m pytest -q
+
+      - name: Verificar sintaxis Python
+        run: python -m compileall -q app frontend evals
+
+  deploy:
+    name: 2. Build, publicación y despliegue en Azure
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+      AZURE_ACR_RESOURCE_GROUP: ${{ vars.AZURE_ACR_RESOURCE_GROUP }}
+      AZURE_API_CONTAINER_APP: ${{ vars.AZURE_API_CONTAINER_APP }}
+      AZURE_WEB_CONTAINER_APP: ${{ vars.AZURE_WEB_CONTAINER_APP }}
+    steps:
+      - name: Descargar el commit validado
+        uses: actions/checkout@v7
+
+      - name: Validar variables y recursos existentes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in AZURE_RESOURCE_GROUP AZURE_ACR_NAME AZURE_ACR_RESOURCE_GROUP AZURE_API_CONTAINER_APP AZURE_WEB_CONTAINER_APP; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Falta configurar la variable de GitHub: $name"
+              exit 1
+            fi
+          done
+          echo "IMAGE_TAG=${GITHUB_SHA}" >> "$GITHUB_ENV"
+
+      - name: Autenticarse en Azure mediante OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Comprobar Container Apps y ACR
+        shell: bash
+        run: |
+          set -euo pipefail
+          az group show --name "$AZURE_RESOURCE_GROUP" --output none
+          ACR_LOGIN_SERVER="$(az acr show \
+            --name "$AZURE_ACR_NAME" \
+            --resource-group "$AZURE_ACR_RESOURCE_GROUP" \
+            --query loginServer --output tsv)"
+          echo "ACR_LOGIN_SERVER=$ACR_LOGIN_SERVER" >> "$GITHUB_ENV"
+
+          for app in "$AZURE_API_CONTAINER_APP" "$AZURE_WEB_CONTAINER_APP"; do
+            az containerapp show --name "$app" --resource-group "$AZURE_RESOURCE_GROUP" --output none
+            revision_mode="$(az containerapp show --name "$app" --resource-group "$AZURE_RESOURCE_GROUP" \
+              --query properties.configuration.activeRevisionsMode --output tsv)"
+            if [[ "$revision_mode" == "Multiple" ]]; then
+              echo "::error::La app $app está en modo Multiple. Este pipeline de aula asume modo Single para enrutar automáticamente a la nueva revisión."
+              exit 1
+            fi
+          done
+
+          # El frontend debe apuntar al backend ya existente. No sobrescribimos esta configuración.
+          api_url="$(az containerapp show \
+            --name "$AZURE_WEB_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query "properties.template.containers[0].env[?name=='API_URL'].value | [0]" \
+            --output tsv 2>/dev/null || true)"
+          if [[ -z "$api_url" || "$api_url" == "None" || "$api_url" == *"127.0.0.1"* || "$api_url" == *"localhost"* ]]; then
+            echo "::error::API_URL de Streamlit no apunta al backend. Configúrala en Azure antes del despliegue."
+            exit 1
+          fi
+          echo "API_URL validada (valor oculto)."
+
+      - name: Iniciar sesión en Azure Container Registry
+        run: az acr login --name "$AZURE_ACR_NAME" --resource-group "$AZURE_ACR_RESOURCE_GROUP"
+
+      - name: Construir imagen FastAPI
+        run: |
+          docker build --pull \
+            --build-arg APP_VERSION="$IMAGE_TAG" \
+            --file Dockerfile \
+            --tag "$ACR_LOGIN_SERVER/agenticops-api:$IMAGE_TAG" \
+            .
+
+      - name: Construir imagen Streamlit
+        run: |
+          docker build --pull \
+            --file frontend/Dockerfile \
+            --tag "$ACR_LOGIN_SERVER/agenticops-web:$IMAGE_TAG" \
+            frontend
+
+      - name: Publicar imágenes en ACR
+        run: |
+          docker push "$ACR_LOGIN_SERVER/agenticops-api:$IMAGE_TAG"
+          docker push "$ACR_LOGIN_SERVER/agenticops-web:$IMAGE_TAG"
+
+      - name: Actualizar FastAPI en Azure Container Apps
+        run: |
+          az containerapp update \
+            --name "$AZURE_API_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --container-name agenticops-api \
+            --image "$ACR_LOGIN_SERVER/agenticops-api:$IMAGE_TAG" \
+            --output none
+
+      - name: Actualizar Streamlit en Azure Container Apps
+        run: |
+          az containerapp update \
+            --name "$AZURE_WEB_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --container-name agenticops-frontend \
+            --image "$ACR_LOGIN_SERVER/agenticops-web:$IMAGE_TAG" \
+            --output none
+
+      - name: Esperar revisiones listas y comprobar frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          wait_for_ready_revision() {
+            local app_name="$1"
+            local latest=""
+            local ready=""
+            for attempt in $(seq 1 30); do
+              latest="$(az containerapp show --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" \
+                --query properties.latestRevisionName --output tsv)"
+              ready="$(az containerapp show --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" \
+                --query properties.latestReadyRevisionName --output tsv)"
+              if [[ -n "$latest" && "$latest" == "$ready" ]]; then
+                echo "$ready"
+                return 0
+              fi
+              echo "Esperando revisión de $app_name ($attempt/30)..." >&2
+              sleep 10
+            done
+            echo "::error::La revisión de $app_name no llegó a estado ready."
+            az containerapp revision list --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" --output table || true
+            return 1
+          }
+
+          API_REVISION="$(wait_for_ready_revision "$AZURE_API_CONTAINER_APP")"
+          WEB_REVISION="$(wait_for_ready_revision "$AZURE_WEB_CONTAINER_APP")"
+          echo "API_REVISION=$API_REVISION" >> "$GITHUB_ENV"
+          echo "WEB_REVISION=$WEB_REVISION" >> "$GITHUB_ENV"
+
+          WEB_EXTERNAL="$(az containerapp show --name "$AZURE_WEB_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query properties.configuration.ingress.external --output tsv)"
+          WEB_FQDN="$(az containerapp show --name "$AZURE_WEB_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn --output tsv)"
+
+          if [[ "$WEB_EXTERNAL" == "true" && -n "$WEB_FQDN" && "$WEB_FQDN" != "None" ]]; then
+            curl --fail --silent --show-error \
+              --retry 12 --retry-delay 10 --retry-connrefused \
+              "https://${WEB_FQDN}/_stcore/health"
+            echo "Frontend Streamlit respondió correctamente."
+            echo "FRONTEND_URL=https://${WEB_FQDN}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::El frontend no tiene ingress externo; se verificaron las revisiones desde Azure, pero se omitió la prueba HTTP pública."
+            echo "FRONTEND_URL=No hay ingress externo" >> "$GITHUB_ENV"
+          fi
+
+      - name: Resumen del despliegue
+        if: success()
+        run: |
+          {
+            echo "## AgenticOps desplegado en Azure"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Backend: $API_REVISION"
+            echo "- Frontend: $WEB_REVISION"
+            echo "- Imágenes: $ACR_LOGIN_SERVER/agenticops-api:$IMAGE_TAG y $ACR_LOGIN_SERVER/agenticops-web:$IMAGE_TAG"
+            echo "- URL frontend: $FRONTEND_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
