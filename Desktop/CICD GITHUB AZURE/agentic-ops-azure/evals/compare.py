@@ -22,7 +22,7 @@ METRICS = [
 ]
 LOWER_IS_BETTER = {"Falsas abstenciones ↓", "Latencia p50 ms ↓", "Tokens ↓"}
 
-#test
+#test. cambio
 def get(d, path):
     for p in path:
         d = d.get(p) if isinstance(d, dict) else None
